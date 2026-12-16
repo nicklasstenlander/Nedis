@@ -7,7 +7,7 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from .nedladdning import NedladdningNekad, hamta_info, kontrollera, ladda_ned
+from .nedladdning import ar_spellista, hamta_info, kontrollera, ladda_ned
 
 SIDA = """<!DOCTYPE html>
 <html lang="sv"><head><meta charset="utf-8"><title>Nedis</title>
@@ -23,37 +23,43 @@ SIDA = """<!DOCTYPE html>
  #ut.ok{background:#e8f6ec} #ut.nej{background:#fdecec}
 </style></head><body>
 <h1>Nedis</h1>
-<p class="sub">Laddar bara ned eget material, Creative Commons och public domain.</p>
+<p class="sub">Ladda ned video, ljud eller hela spellistor. Licensen visas och sparas för varje video.</p>
 <input id="url" type="text" placeholder="Klistra in länken till videon">
-<div class="rad"><label><input id="ljud" type="checkbox"> Bara ljud (mp3)</label></div>
+<div class="rad"><label><input id="ljud" type="checkbox"> Bara ljud (mp3)</label>
+<label><input id="lista" type="checkbox"> Hela spellistan</label></div>
 <div class="rad"><input id="mapp" type="text" value="~/Downloads/Nedis" title="Målmapp"></div>
-<div class="rad"><button class="sek" onclick="kor('kolla')">Kolla licens</button>
+<div class="rad"><button class="sek" onclick="kor('kolla')">Visa info</button>
 <button onclick="kor('hamta')">Ladda ned</button></div>
 <div id="ut"></div>
 <script>
 async function kor(vad){
   const ut=document.getElementById('ut'); const kn=document.querySelectorAll('button');
   kn.forEach(b=>b.disabled=true); ut.style.display='block'; ut.className='';
-  ut.textContent=vad==='hamta'?'Kontrollerar licens och laddar ned…':'Kontrollerar licens…';
+  ut.textContent=vad==='hamta'?'Laddar ned… (en spellista kan ta en stund)':'Hämtar info…';
   try{
     const r=await fetch('/'+vad,{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({url:document.getElementById('url').value,
-        ljud:document.getElementById('ljud').checked, mapp:document.getElementById('mapp').value})});
-    const d=await r.json(); ut.className=d.tillaten?'ok':'nej'; ut.textContent=d.text;
+        ljud:document.getElementById('ljud').checked, lista:document.getElementById('lista').checked, mapp:document.getElementById('mapp').value})});
+    const d=await r.json(); ut.className=d.ok?'ok':'nej'; ut.textContent=d.text;
   }catch(e){ut.className='nej';ut.textContent='Något gick fel: '+e}
   kn.forEach(b=>b.disabled=false);
 }
 </script></body></html>"""
 
 
-def _text(beslut, info, extra: list[str]) -> str:
-    rader = [
+def _info_text(info: dict) -> str:
+    if ar_spellista(info):
+        entries = [e for e in info.get("entries") or [] if e]
+        rader = [f"Spellista: {info.get('title', '')} ({len(entries)} videor)"]
+        rader += [f"{i:3d}. {e.get('title', '')}" for i, e in enumerate(entries, 1)]
+        return "\n".join(rader)
+    beslut = kontrollera(info)
+    return "\n".join([
         f"Titel: {info.get('title', '')}",
         f"Kanal: {info.get('uploader') or info.get('channel') or ''}",
         f"Licens: {beslut.namn}",
         *[f"• {v}" for v in beslut.villkor],
-    ]
-    return "\n".join(rader + ([""] + extra if extra else []))
+    ])
 
 
 class _Hanterare(BaseHTTPRequestHandler):
@@ -79,25 +85,23 @@ class _Hanterare(BaseHTTPRequestHandler):
         langd = int(self.headers.get("Content-Length", 0))
         data = json.loads(self.rfile.read(langd) or b"{}")
         url = (data.get("url") or "").strip()
+        lista = bool(data.get("lista"))
         try:
             if not url.startswith(("http://", "https://")):
                 raise ValueError("Ange en länk som börjar med http:// eller https://")
             if self.path == "/kolla":
-                info = hamta_info(url)
-                beslut = kontrollera(info)
-                svar = {"tillaten": beslut.tillaten, "text": _text(beslut, info, [
-                    "Tillåten att ladda ned." if beslut.tillaten else "Nekas: materialet är inte fritt."])}
+                svar = {"ok": True, "text": _info_text(hamta_info(url, lista))}
             else:
-                res = ladda_ned(url, Path(data.get("mapp") or "~/Downloads/Nedis"), bool(data.get("ljud")))
-                extra = [f"Sparad: {f}" for f in res.filer]
-                if res.licensfil:
-                    extra.append(f"Licensuppgifter: {res.licensfil}")
-                svar = {"tillaten": True, "text": _text(res.beslut, res.info, extra)}
-        except NedladdningNekad as e:
-            svar = {"tillaten": False, "text": _text(e.beslut, e.info, [
-                "Nekas: materialet är inte eget, Creative Commons eller public domain. Inget laddades ned."])}
+                res = ladda_ned(url, Path(data.get("mapp") or "~/Downloads/Nedis"), bool(data.get("ljud")), lista)
+                rader = [f"Spellista: {res.titel}"] if res.ar_spellista else []
+                rader += [f"Sparad: {f.sokvag.name}  [{f.licens.namn}]" for f in res.filer]
+                if res.filer:
+                    rader.append(f"Mapp: {res.filer[0].sokvag.parent}")
+                if res.misslyckade:
+                    rader.append(f"{res.misslyckade} video(r) kunde inte laddas ned.")
+                svar = {"ok": bool(res.filer), "text": "\n".join(rader) or "Inget laddades ned."}
         except Exception as e:  # visa felet i gränssnittet i stället för att krascha
-            svar = {"tillaten": False, "text": f"Fel: {e}"}
+            svar = {"ok": False, "text": f"Fel: {e}"}
         self._svara(200, json.dumps(svar, ensure_ascii=False).encode(), "application/json; charset=utf-8")
 
 

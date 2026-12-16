@@ -1,7 +1,7 @@
-"""Tolkar licensuppgifter från yt-dlp och avgör om nedladdning är tillåten.
+"""Tolkar licensuppgifter från yt-dlp. Resultatet är bara information till användaren.
 
-Grundregel: allt som inte uttryckligen är Creative Commons eller public domain
-nekas. Saknas licensuppgift helt nekas också nedladdningen.
+Allt som inte uttryckligen är Creative Commons eller public domain räknas
+som upphovsrättsskyddat ("ej fri"), även när licensuppgift saknas.
 """
 
 from __future__ import annotations
@@ -12,8 +12,8 @@ from dataclasses import dataclass, field
 
 @dataclass
 class Licensbeslut:
-    tillaten: bool
-    typ: str  # "cc", "public_domain", "eget" eller "nekad"
+    fri: bool  # sant om eget, Creative Commons eller public domain
+    typ: str  # "cc", "public_domain", "eget" eller "ej_fri"
     namn: str  # läsbart namn, t.ex. "CC BY-SA"
     ratt_text: str  # licenstexten som källan angav
     villkor: list[str] = field(default_factory=list)
@@ -70,7 +70,7 @@ def bedom_licens(licens: str | None) -> Licensbeslut:
     """Avgör om en licenstext från yt-dlp tillåter nedladdning."""
     if not licens or not str(licens).strip():
         return Licensbeslut(
-            False, "nekad", "Ingen licens angiven", "",
+            False, "ej_fri", "Ingen licens angiven", "",
             ["Källan anger ingen licens, så materialet räknas som upphovsrättsskyddat."],
         )
 
@@ -97,6 +97,6 @@ def bedom_licens(licens: str | None) -> Licensbeslut:
         return Licensbeslut(True, "cc", namn, text, villkor)
 
     return Licensbeslut(
-        False, "nekad", "Ej fri licens", text,
+        False, "ej_fri", "Ej fri licens", text,
         [f"Licensen \"{text}\" är inte Creative Commons eller public domain."],
     )
