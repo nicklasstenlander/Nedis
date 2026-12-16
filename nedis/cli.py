@@ -1,4 +1,4 @@
-"""Kommandoradsgränssnitt: `nedis <url>`, `nedis kolla <url>`, `nedis gui`."""
+"""Kommandoradsgränssnitt: `nedis <url>`, `nedis kolla <url>`, `nedis uppskala <fil>`, `nedis gui`."""
 
 from __future__ import annotations
 
@@ -10,6 +10,18 @@ from yt_dlp.utils import DownloadError
 
 from .eget import standard_sokvag
 from .nedladdning import ar_spellista, hamta_info, kontrollera, ladda_ned
+from . import uppskalning
+from .uppskalning import MODELLER, SKALOR, UppskalningsFel
+
+
+def _skriv(s: str) -> None:
+    print(f"\r\033[K{s}", end="", flush=True)
+
+
+def _ai_argument(parser, flagga: str, hjalp: str, standard=None) -> None:
+    parser.add_argument(flagga, type=int, choices=SKALOR, default=standard, metavar="SKALA", help=hjalp)
+    parser.add_argument("--lage", choices=list(MODELLER), default="snabb",
+                        help="snabb (standard) eller kvalitet (skarpare, mycket långsammare)")
 
 
 def _licensrad(beslut) -> str:
@@ -37,7 +49,7 @@ def _visa_info(info: dict) -> None:
 def main(argv: list[str] | None = None) -> int:
     try:
         return _main(argv)
-    except (DownloadError, ValueError) as e:
+    except (DownloadError, ValueError, UppskalningsFel) as e:
         print(f"Fel: {e}", file=sys.stderr)
         return 1
 
@@ -55,6 +67,14 @@ def _main(argv: list[str] | None) -> int:
     ned.add_argument("-s", "--spellista", action="store_true",
                      help="ladda ned hela spellistan (även om länken pekar på en video i listan)")
     ned.add_argument("-m", "--mapp", default="~/Downloads/Nedis", help="målmapp (standard ~/Downloads/Nedis)")
+    _ai_argument(ned, "--ai", "skala upp videon med AI efter nedladdningen (2, 3 eller 4 gånger)")
+
+    upp = sub.add_parser("uppskala", help="skala upp en videofil på datorn med AI")
+    upp.add_argument("fil")
+    _ai_argument(upp, "--skala", "hur många gånger större (standard 2)", standard=2)
+    upp.add_argument("-o", "--ut", help="ny fil (standard: samma namn med \"(AI 2x)\" i mappen)")
+
+    sub.add_parser("installera-ai", help="hämta Real-ESRGAN som behövs för AI-uppskalning (ca 50 MB)")
 
     kolla = sub.add_parser("kolla", help="visa info och licens utan att ladda ned")
     kolla.add_argument("url")
@@ -76,9 +96,18 @@ def _main(argv: list[str] | None) -> int:
         return 0
 
     if args.kommando == "hamta":
-        res = ladda_ned(args.url, Path(args.mapp), args.ljud, args.spellista,
-                        logg=lambda s: print(f"\r\033[K{s}", end="", flush=True))
+        if args.ai and args.ljud:
+            raise ValueError("AI-uppskalning går bara att använda på video, inte med --ljud.")
+        if args.ai and not uppskalning.hitta_realesrgan():
+            raise UppskalningsFel("Real-ESRGAN är inte installerat. Kör `nedis installera-ai` först.")
+        res = ladda_ned(args.url, Path(args.mapp), args.ljud, args.spellista, logg=_skriv)
         print()
+        if args.ai:
+            for f in res.filer:
+                print(f"Skalar upp {f.sokvag.name}")
+                ny = uppskalning.uppskala(f.sokvag, args.ai, args.lage, logg=_skriv)
+                print()
+                print(f"Uppskalad: {ny}")
         if res.ar_spellista:
             print(f"Spellista: {res.titel}")
         for f in res.filer:
@@ -88,6 +117,21 @@ def _main(argv: list[str] | None) -> int:
         if not res.filer:
             print("Inget laddades ned.")
             return 1
+        return 0
+
+    if args.kommando == "uppskala":
+        ny = uppskalning.uppskala(Path(args.fil), args.skala, args.lage,
+                                  Path(args.ut).expanduser() if args.ut else None, logg=_skriv)
+        print()
+        print(f"Sparad: {ny}")
+        return 0
+
+    if args.kommando == "installera-ai":
+        finns = uppskalning.hitta_realesrgan()
+        if finns:
+            print(f"Real-ESRGAN finns redan: {finns}")
+            return 0
+        uppskalning.installera()
         return 0
 
     if args.kommando == "gui":
