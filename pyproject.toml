@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "nedis"
+version = "0.1.0"
+description = "Laddar ned video och ljud, men bara eget material, Creative Commons och public domain."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = ["yt-dlp>=2025.1.1"]
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+[project.scripts]
+nedis = "nedis.cli:main"
+
+[tool.setuptools]
+packages = ["nedis"]
