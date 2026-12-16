@@ -9,13 +9,27 @@ from pathlib import Path
 from yt_dlp.utils import DownloadError
 
 from .eget import standard_sokvag
-from .nedladdning import NedladdningNekad, hamta_info, kontrollera, ladda_ned
+from .nedladdning import ar_spellista, hamta_info, kontrollera, ladda_ned
 
 
-def _skriv_beslut(beslut, info) -> None:
+def _licensrad(beslut) -> str:
+    rad = f"Licens: {beslut.namn}"
+    if beslut.ratt_text and beslut.ratt_text != beslut.namn:
+        rad += f"  (källan anger: {beslut.ratt_text})"
+    return rad
+
+
+def _visa_info(info: dict) -> None:
+    if ar_spellista(info):
+        entries = [e for e in info.get("entries") or [] if e]
+        print(f"Spellista: {info.get('title', '')}  ({len(entries)} videor)")
+        for i, e in enumerate(entries, 1):
+            print(f"  {i:3d}. {e.get('title', '')}")
+        return
+    beslut = kontrollera(info)
     print(f"Titel:  {info.get('title', '')}")
     print(f"Kanal:  {info.get('uploader') or info.get('channel') or ''}")
-    print(f"Licens: {beslut.namn}" + (f"  (källan anger: {beslut.ratt_text})" if beslut.ratt_text else ""))
+    print(_licensrad(beslut))
     for v in beslut.villkor:
         print(f"  - {v}")
 
@@ -31,17 +45,20 @@ def main(argv: list[str] | None = None) -> int:
 def _main(argv: list[str] | None) -> int:
     p = argparse.ArgumentParser(
         prog="nedis",
-        description="Laddar ned video eller ljud, men bara om det är eget, Creative Commons eller public domain.",
+        description="Laddar ned video, ljud och hela spellistor. Visar och sparar licensen för varje video.",
     )
     sub = p.add_subparsers(dest="kommando")
 
-    ned = sub.add_parser("hamta", help="kontrollera licensen och ladda ned")
+    ned = sub.add_parser("hamta", help="ladda ned")
     ned.add_argument("url")
     ned.add_argument("-l", "--ljud", action="store_true", help="bara ljud (mp3)")
+    ned.add_argument("-s", "--spellista", action="store_true",
+                     help="ladda ned hela spellistan (även om länken pekar på en video i listan)")
     ned.add_argument("-m", "--mapp", default="~/Downloads/Nedis", help="målmapp (standard ~/Downloads/Nedis)")
 
-    kolla = sub.add_parser("kolla", help="visa bara licensen, ladda inte ned")
+    kolla = sub.add_parser("kolla", help="visa info och licens utan att ladda ned")
     kolla.add_argument("url")
+    kolla.add_argument("-s", "--spellista", action="store_true", help="visa innehållet i spellistan")
 
     gui = sub.add_parser("gui", help="starta det enkla gränssnittet i webbläsaren")
     gui.add_argument("--port", type=int, default=8765)
@@ -55,25 +72,22 @@ def _main(argv: list[str] | None) -> int:
     args = p.parse_args(args_in)
 
     if args.kommando == "kolla":
-        info = hamta_info(args.url)
-        beslut = kontrollera(info)
-        _skriv_beslut(beslut, info)
-        print("\nTillåten att ladda ned." if beslut.tillaten else "\nNekas: materialet är inte fritt.")
-        return 0 if beslut.tillaten else 2
+        _visa_info(hamta_info(args.url, args.spellista))
+        return 0
 
     if args.kommando == "hamta":
-        try:
-            res = ladda_ned(args.url, Path(args.mapp), args.ljud, logg=lambda s: print(s, end="\r", flush=True))
-        except NedladdningNekad as e:
-            _skriv_beslut(e.beslut, e.info)
-            print("\nNekas: materialet är inte eget, Creative Commons eller public domain. Inget laddades ned.")
-            return 2
+        res = ladda_ned(args.url, Path(args.mapp), args.ljud, args.spellista,
+                        logg=lambda s: print(f"\r\033[K{s}", end="", flush=True))
         print()
-        _skriv_beslut(res.beslut, res.info)
+        if res.ar_spellista:
+            print(f"Spellista: {res.titel}")
         for f in res.filer:
-            print(f"Sparad: {f}")
-        if res.licensfil:
-            print(f"Licensuppgifter: {res.licensfil}")
+            print(f"Sparad: {f.sokvag}  [{f.licens.namn}]")
+        if res.misslyckade:
+            print(f"{res.misslyckade} video(r) kunde inte laddas ned (t.ex. privata eller borttagna).")
+        if not res.filer:
+            print("Inget laddades ned.")
+            return 1
         return 0
 
     if args.kommando == "gui":
