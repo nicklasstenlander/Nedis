@@ -54,6 +54,31 @@ En spellista hamnar i en egen undermapp med spellistans namn, och filerna numrer
 
 Utan `--spellista` hämtas bara den enskilda videon, även om länken innehåller `list=`.
 
+## AI-uppskalning
+
+Nedis kan skala upp video med AI ([Real-ESRGAN](https://github.com/xinntao/Real-ESRGAN)), både direkt efter en nedladdning och för videofiler du redan har på datorn. Allt körs lokalt. På en Mac med Apple Silicon används grafikkretsen.
+
+Installera AI-delen en gång (hämtar ca 50 MB till `~/.local/share/nedis/realesrgan`), eller klicka på knappen i `nedis gui`:
+
+```bash
+nedis installera-ai
+```
+
+Sedan:
+
+```bash
+nedis uppskala ~/Filmer/semester.mp4               # 2x, sparas som "semester (AI 2x).mp4"
+nedis uppskala film.mp4 --skala 4 --lage kvalitet  # 4x med den skarpare (långsammare) modellen
+nedis https://... --ai 2                           # ladda ned och skala upp
+```
+
+I `nedis gui` väljer du AI-uppskalning (2x, 3x, 4x) och läge, och kan välja eller dra in en videofil från datorn under **Skala upp en video från datorn**. Filen kopieras till målmappen och den uppskalade versionen hamnar bredvid.
+
+- **Snabb** (`realesr-animevideov3`): passar det mesta och går flera gånger fortare.
+- **Kvalitet** (`realesrgan-x4plus`): skarpare på filmat material men mycket långsammare.
+
+Räkna med att det tar tid, ofta längre än videon är lång, och att det tillfälligt behövs gott om diskutrymme för bilderna. Ljudet följer med oförändrat. AI:n hittar på detaljer som ser rimliga ut; den återskapar inte det som faktiskt fanns.
+
 ## Egna kanaler
 
 Skapa filen `~/.config/nedis/egna_kanaler.txt` (eller peka ut en annan med miljövariabeln `NEDIS_EGNA`) med en kanal per rad:
