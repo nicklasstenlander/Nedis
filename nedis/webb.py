@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import json
 import threading
+import urllib.request
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -33,7 +34,9 @@ SIDA = """<!DOCTYPE html>
  #fil{display:block;width:100%;padding:28px 12px;border:2px dashed #bbb;border-radius:8px;text-align:center;
       color:#555;cursor:pointer;box-sizing:border-box} #fil.over{border-color:#1d1d1f;background:#f5f5f7}
  #installera{display:none}
+ #avsluta{position:fixed;top:16px;right:16px;padding:6px 12px;font-size:14px}
 </style></head><body>
+<button id="avsluta" class="sek" onclick="avsluta()" title="Stäng av Nedis på datorn">Avsluta Nedis</button>
 <h1>Nedis</h1>
 <p class="sub">Ladda ned video, ljud eller hela spellistor. Licensen visas och sparas för varje video.</p>
 <input id="url" type="text" placeholder="Klistra in länken till videon">
@@ -97,6 +100,11 @@ async function aikoll(){
   const d=await (await fetch('/ai-status')).json();
   $('installera').style.display=d.installerad?'none':'inline-block';
   $('aistatus').textContent=d.installerad?'':'AI-uppskalning behöver installeras en gång innan den kan användas.';
+}
+async function avsluta(){
+  las(true);
+  try{await post('/avsluta',{})}catch(e){}
+  document.body.innerHTML='<h1>Nedis är avslutat</h1><p class="sub">Du kan stänga fliken. Starta Nedis igen från Program när du vill.</p>';
 }
 aikoll();
 </script></body></html>"""
@@ -222,6 +230,8 @@ class _Hanterare(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path in ("/", "/index.html"):
             self._svara(200, SIDA.encode(), "text/html; charset=utf-8")
+        elif self.path == "/ping":
+            self._json({"nedis": True})
         elif self.path == "/ai-status":
             self._json({"installerad": uppskalning.hitta_realesrgan() is not None})
         elif self.path.startswith("/status/") and self.path[8:] in JOBB:
@@ -231,6 +241,11 @@ class _Hanterare(BaseHTTPRequestHandler):
             self._svara(404, b"", "text/plain")
 
     def do_POST(self):
+        if self.path == "/avsluta":
+            self._json({"ok": True})
+            # shutdown() väntar på serve_forever, så det måste ske i en annan tråd
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+            return
         if self.path not in ("/kolla", "/hamta", "/uppskala", "/installera-ai"):
             return self._svara(404, b"", "text/plain")
         try:
@@ -292,12 +307,29 @@ class _Hanterare(BaseHTTPRequestHandler):
         return starta_jobb(arbete)
 
 
-def starta(port: int = 8765) -> None:
-    server = ThreadingHTTPServer(("127.0.0.1", port), _Hanterare)
+def kor_redan(port: int) -> bool:
+    """Sant om Nedis redan är igång på porten (t.ex. om appen öppnas en gång till)."""
+    try:
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/ping", timeout=2) as svar:
+            return json.load(svar).get("nedis") is True
+    except Exception:
+        return False
+
+
+def starta(port: int = 8765, oppna: bool = True) -> None:
     adress = f"http://127.0.0.1:{port}/"
-    print(f"Nedis körs på {adress}  (avsluta med Ctrl+C)")
-    webbrowser.open(adress)
+    if kor_redan(port):
+        print(f"Nedis körs redan på {adress}")
+        if oppna:
+            webbrowser.open(adress)
+        return
+    server = ThreadingHTTPServer(("127.0.0.1", port), _Hanterare)
+    print(f"Nedis körs på {adress}  (avsluta med Ctrl+C eller knappen Avsluta Nedis)", flush=True)
+    if oppna:
+        webbrowser.open(adress)
     try:
         server.serve_forever()
     except KeyboardInterrupt:
         pass
+    finally:
+        server.server_close()
