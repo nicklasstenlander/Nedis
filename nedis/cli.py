@@ -85,6 +85,9 @@ def _main(argv: list[str] | None) -> int:
 
     sub.add_parser("egna", help="visa var listan över egna kanaler ligger")
 
+    app = sub.add_parser("skapa-app", help="skapa Nedis.app för Mac, så att du kan starta gränssnittet utan terminalen")
+    app.add_argument("--mapp", help="var appen hamnar (standard /Applications, annars ~/Applications)")
+
     args_in = list(sys.argv[1:] if argv is None else argv)
     # `nedis <url>` utan kommando betyder hamta
     if args_in and args_in[0].startswith(("http://", "https://")):
@@ -132,6 +135,16 @@ def _main(argv: list[str] | None) -> int:
             print(f"Real-ESRGAN finns redan: {finns}")
             return 0
         uppskalning.installera()
+        return 0
+
+    if args.kommando == "skapa-app":
+        from .macapp import skapa_app
+        if sys.platform != "darwin":
+            print("Obs: Nedis.app fungerar bara på macOS.", file=sys.stderr)
+        app = skapa_app(Path(args.mapp) if args.mapp else None)
+        print(f"Skapade {app}")
+        print("Dubbelklicka på Nedis i Program (eller sök efter Nedis med Spotlight) för att starta.")
+        print("Kör `nedis skapa-app` igen om du flyttar eller gör om Python-miljön.")
         return 0
 
     if args.kommando == "gui":

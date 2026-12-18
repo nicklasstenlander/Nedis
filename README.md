@@ -39,6 +39,21 @@ Enkelt gränssnitt i webbläsaren (körs bara på din egen dator):
 nedis gui
 ```
 
+### Nedis som app på Macen
+
+Kör detta en gång i terminalen (med din Python-miljö aktiv):
+
+```bash
+nedis skapa-app
+```
+
+Då skapas **Nedis.app** i Program (eller `~/Applications` om Program inte går att skriva i). Sedan räcker det att dubbelklicka på Nedis, eller söka efter Nedis med Spotlight, så öppnas gränssnittet i webbläsaren. Du kan också dra appen till Dock.
+
+- Nedis körs i bakgrunden utan ikon i Dock. Stäng av med knappen **Avsluta Nedis** uppe till höger i gränssnittet.
+- Har du stängt fliken öppnar du appen igen, så kommer fönstret tillbaka.
+- Appen använder Python-miljön du körde `nedis skapa-app` från. Flyttar eller gör du om miljön (t.ex. `.venv`) kör du `nedis skapa-app` igen.
+- Om något går fel finns loggen i `~/Library/Logs/Nedis.log`.
+
 Eller från terminalen:
 
 ```bash
