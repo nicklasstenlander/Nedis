@@ -19,16 +19,27 @@ Nedis tolkar licensen i källans metadata och visar den som:
 
 ## Installera
 
-Kräver Python 3.10+ och [ffmpeg](https://ffmpeg.org/) (för att slå ihop bild och ljud samt göra mp3).
+Kräver Python 3.11+, [ffmpeg](https://ffmpeg.org/) (för att slå ihop bild och ljud samt göra mp3) och [Deno](https://deno.com/). YouTube kräver sedan november 2025 att yt-dlp kan köra JavaScript, och Deno är den motor yt-dlp rekommenderar. Utan den kan många YouTube-videor saknas eller misslyckas.
 
 ```bash
 # macOS
-brew install python ffmpeg
+brew install python ffmpeg deno
 
 git clone https://github.com/nicklasstenlander/Nedis.git
 cd Nedis
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e .
+```
+
+### Uppdatera
+
+YouTube ändras ofta, så håll yt-dlp uppdaterad:
+
+```bash
+cd ~/Nedis && source .venv/bin/activate
+git pull
+pip install -U -e .
+brew upgrade deno
 ```
 
 ## Använda
